@@ -57,21 +57,24 @@ comparison_plan_build_frequentist <- function(
 
     plan_groups <- vector("list", nrow(bounds))
     out_rows <- vector("list", nrow(bounds))
+    out_wts <- vector("list", nrow(bounds))
     estimates <- vector("list", nrow(bounds))
     n_comp <- 0L
     any_scalar_aggregate <- FALSE
+    weighted <- is.numeric(out_sorted[["marginaleffects_wts_internal"]])
 
     for (j in seq_len(nrow(bounds))) {
         rows <- seq.int(bounds$first[[j]], bounds$last[[j]])
         n <- length(rows)
         term <- out_sorted$term[rows]
+        wts <- out_sorted$marginaleffects_wts_internal[rows]
         call <- comparison_call(
             hi = out_sorted$predicted_hi[rows],
             lo = out_sorted$predicted_lo[rows],
             y = out_sorted$predicted[rows],
             n = n,
             term = term,
-            wts = out_sorted$marginaleffects_wts_internal[rows],
+            wts = wts,
             tmp_idx = out_sorted$tmp_idx[rows],
             context = context
         )
@@ -83,11 +86,17 @@ comparison_plan_build_frequentist <- function(
             }
             out_idx <- n_comp + 1L
             out_rows[[j]] <- rows[[1]]
+            # The surviving row stands for every row in the group, so it carries
+            # the group total. Keeping one row's weight makes a later weighted
+            # aggregation divide by that weight alone, which is zero whenever
+            # the row is unweighted.
+            out_wts[[j]] <- sum(wts)
             estimates[[j]] <- con
             n_comp <- n_comp + 1L
         } else {
             out_idx <- seq.int(n_comp + 1L, n_comp + n)
             out_rows[[j]] <- rows
+            out_wts[[j]] <- wts
             estimates[[j]] <- con
             n_comp <- n_comp + n
         }
@@ -104,6 +113,9 @@ comparison_plan_build_frequentist <- function(
 
     if (isTRUE(any_scalar_aggregate)) {
         out <- out_sorted[unlist(out_rows, use.names = FALSE)]
+        if (isTRUE(weighted)) {
+            out[, marginaleffects_wts_internal := unlist(out_wts, use.names = FALSE)]
+        }
     } else {
         out <- out_sorted
     }

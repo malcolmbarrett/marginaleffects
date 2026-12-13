@@ -130,6 +130,24 @@ comparison_scalar_columns <- function(out, by) {
 }
 
 
+# The row that survives a collapsed group stands for every row in that group, so
+# it must carry the group total. Keeping a single row's weight makes a later
+# weighted aggregation divide by that weight alone, which is zero whenever the
+# row is unweighted.
+comparison_collapsed_wts <- function(wts, group_indices, keep) {
+    if (!is.numeric(wts)) {
+        return(NULL)
+    }
+    for (idx in group_indices) {
+        survivor <- idx[keep[idx]]
+        if (length(survivor) == 1L) {
+            wts[survivor] <- sum(wts[idx])
+        }
+    }
+    return(wts)
+}
+
+
 comparison_posterior_center <- function(draws) {
     FUN_CENTER <- getOption(
         "marginaleffects_posterior_center",
@@ -205,10 +223,18 @@ compare_hi_lo_bayesian <- function(out, draws, draws_hi, draws_lo, draws_or, by,
     # to do this, we padded with NA. That means we don't want `rowid` or covariates otherwise they will be misleading
     # since misaligned. But we do need the marginaleffects internal columns and by
     if (!all(idx)) {
+        wts <- comparison_collapsed_wts(
+            out[["marginaleffects_wts_internal"]],
+            group_indices,
+            keep = idx
+        )
         if (settings_equal("marginaleffects_safefun_return1", TRUE)) {
             out <- subset(out, select = comparison_scalar_columns(out, by))
         }
         out <- out[idx, , drop = FALSE]
+        if (!is.null(wts)) {
+            out[, "marginaleffects_wts_internal" := wts[idx]]
+        }
     }
 
     out[, "estimate" := comparison_posterior_center(draws)]
@@ -263,8 +289,18 @@ compare_hi_lo_bayesian_scalar <- function(
     }
 
     first_idx <- vapply(group_indices, `[[`, integer(1), 1L)
+    keep <- logical(nrow(out))
+    keep[first_idx] <- TRUE
+    wts <- comparison_collapsed_wts(
+        out[["marginaleffects_wts_internal"]],
+        group_indices,
+        keep = keep
+    )
     settings_set("marginaleffects_safefun_return1", TRUE)
     out <- subset(out[first_idx, , drop = FALSE], select = comparison_scalar_columns(out, by))
+    if (!is.null(wts)) {
+        out[, "marginaleffects_wts_internal" := wts[first_idx]]
+    }
     out[, "estimate" := comparison_posterior_center(draws_scalar)]
 
     return(list(out = out, draws = draws_scalar))

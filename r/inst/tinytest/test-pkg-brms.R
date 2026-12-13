@@ -855,3 +855,68 @@ void <- capture.output({
 })
 p <- plot_predictions(brms_binomial_trials, condition = "dose", points = 1)
 expect_snapshot_plot(p, "pkg-brms_issue1615")
+
+
+# `wts` + `by`: the collapsed group row must carry the group total weight
+# Each `by` group is averaged down to a single row, and that row used to keep
+# only the first source row's weight. A group whose first row was unweighted was
+# then divided by zero in the weighted aggregation and reported as missing.
+dat <- transform(mtcars, w = as.numeric(am == 0))
+posterior_wmean <- function(draws, w) {
+    stats::median(apply(draws, 2, stats::weighted.mean, w = w))
+}
+cmp <- comparisons(brms_numeric2, variables = "hp", newdata = dat)
+draws_cmp <- get_draws(cmp, shape = "PxD")
+known_cmp <- vapply(
+    split(seq_len(nrow(dat)), dat$cyl),
+    function(i) posterior_wmean(draws_cmp[i, , drop = FALSE], dat$w[i]),
+    numeric(1)
+)
+cmp_by <- avg_comparisons(
+    brms_numeric2,
+    variables = "hp",
+    wts = "w",
+    by = "cyl",
+    newdata = dat
+)
+expect_true(all(is.finite(cmp_by$estimate)))
+expect_equivalent(cmp_by$estimate, known_cmp)
+
+mfx <- slopes(brms_numeric2, variables = "hp", newdata = dat)
+draws_mfx <- get_draws(mfx, shape = "PxD")
+known_mfx <- vapply(
+    split(seq_len(nrow(dat)), dat$cyl),
+    function(i) posterior_wmean(draws_mfx[i, , drop = FALSE], dat$w[i]),
+    numeric(1)
+)
+mfx_by <- avg_slopes(
+    brms_numeric2,
+    variables = "hp",
+    wts = "w",
+    by = "cyl",
+    newdata = dat
+)
+expect_true(all(is.finite(mfx_by$estimate)))
+expect_equivalent(mfx_by$estimate, known_mfx)
+
+# a `comparison` function may return a single value for some groups and one
+# value per row for others; only the groups that collapse need the group total
+fun <- function(hi, lo) if (length(hi) > 10) mean(hi - lo) else hi - lo
+known_mix <- vapply(
+    split(seq_len(nrow(dat)), dat$cyl),
+    function(i) {
+        w <- if (length(i) > 10) rep(1, length(i)) else dat$w[i]
+        posterior_wmean(draws_cmp[i, , drop = FALSE], w)
+    },
+    numeric(1)
+)
+cmp_mix <- avg_comparisons(
+    brms_numeric2,
+    variables = "hp",
+    wts = "w",
+    by = "cyl",
+    newdata = dat,
+    comparison = fun
+)
+expect_true(all(is.finite(cmp_mix$estimate)))
+expect_equivalent(cmp_mix$estimate, known_mix)

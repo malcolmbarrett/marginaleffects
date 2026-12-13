@@ -181,3 +181,24 @@ dt[, y := 4 + x + rnorm(1000)]
 mod <- lm(data = dt, y ~ x)
 avg_slopes(mod, variables = "x")
 expect_true(data.table::is.data.table(dt))
+
+
+# `wts` + `by`: the group average must not be re-weighted by a single row
+# The comparison is averaged inside each `by` group, and the one row that
+# survives the group used to keep that row's own weight. Groups whose first row
+# carried zero weight were then divided by zero and reported as NaN.
+dat <- transform(mtcars, w = as.numeric(am == 0))
+mod <- glm(vs ~ hp + mpg + am, data = dat, family = binomial)
+cmp <- comparisons(mod, variables = "hp", newdata = dat)
+known <- c(
+    weighted.mean(cmp$estimate[dat$cyl == 4], dat$w[dat$cyl == 4]),
+    weighted.mean(cmp$estimate[dat$cyl == 6], dat$w[dat$cyl == 6]),
+    weighted.mean(cmp$estimate[dat$cyl == 8], dat$w[dat$cyl == 8])
+)
+cmp_by <- avg_comparisons(mod, variables = "hp", wts = "w", by = "cyl")
+expect_true(all(is.finite(cmp_by$estimate)))
+expect_true(all(is.finite(cmp_by$std.error)))
+expect_equivalent(cmp_by$estimate, known)
+mfx_by <- avg_slopes(mod, variables = "hp", wts = "w", by = "cyl")
+expect_true(all(is.finite(mfx_by$estimate)))
+expect_true(all(is.finite(mfx_by$std.error)))

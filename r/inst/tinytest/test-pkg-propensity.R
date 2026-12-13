@@ -68,6 +68,51 @@ expect_equal(
     tolerance = 1e-10
 )
 
+# The type menu of the conditional reading is the outcome model's two scales,
+# and an unspecified `type` resolves to the response scale.
+p_resp <- predictions(cond, newdata = head(dat), type = "response")
+expect_equal(p_resp$estimate, p$estimate, tolerance = 0)
+expect_equal(p_resp$std.error, p$std.error, tolerance = 0)
+expect_true(all(p_resp$std.error > 0))
+
+# The link scale is the same predictions taken before the inverse link, so each
+# reads off the other exactly. The transform is pinned rather than mere
+# finiteness, because a scale reported under the wrong name is finite too.
+p_link <- predictions(cond, newdata = head(dat), type = "link")
+expect_true(all(is.finite(p_link$estimate)))
+expect_true(all(p_link$std.error > 0))
+expect_equal(
+    mod$outcome_mod$family$linkinv(p_link$estimate),
+    p_resp$estimate,
+    tolerance = 1e-10
+)
+
+# `invlink(link)` is refused. It asks for the link-scale computation to be
+# reported on the response scale, and the back-transformation is looked up from
+# the model object, which supplies none for an `ipw` result: the link-scale
+# numbers would otherwise be reported as if they were probabilities. The
+# message names the type it refused.
+expect_error(
+    predictions(cond, newdata = head(dat), type = "invlink(link)"),
+    pattern = "invlink\\(link\\)"
+)
+expect_error(
+    avg_comparisons(cond, variables = "z", newdata = dat, type = "invlink(link)"),
+    pattern = "invlink\\(link\\)"
+)
+
+# The refusal belongs to the `ipw` class and not to the shared type dictionary:
+# `predictions()` on a plain glm still accepts `invlink(link)` and reports it
+# back-transformed to the response scale. Only `predictions()` is checked here,
+# because the shared dictionary already withholds `invlink(link)` from
+# `comparisons()` and `slopes()` for every class.
+p_glm <- predictions(out_mod, newdata = head(dat), type = "invlink(link)")
+expect_equal(
+    p_glm$estimate,
+    unname(predict(out_mod, newdata = head(dat), type = "response")),
+    tolerance = 1e-10
+)
+
 # Averaged contrasts on the conditional reading recover the reported risk
 # difference, because an equally weighted average of unit-level contrasts is the
 # ATE this fit targets.
@@ -164,3 +209,111 @@ expect_error(
     avg_comparisons(cond, variables = "z", newdata = dat, vcov = "HC3"),
     pattern = "not supported for models of class"
 )
+
+# An interaction workflow on the conditional reading: the exposure interacted
+# with a two-level modifier, and the subgroup effects read off the weighted
+# outcome model. `x1` is the covariate the first fixture simulated. `stratum`
+# splits it at zero and enters neither model, so it groups rows without
+# changing what any of them estimates; the link is not linear, so the contrast
+# still varies across it.
+set.seed(4096)
+m <- factor(sample(c("a", "b"), N, replace = TRUE), levels = c("a", "b"))
+stratum <- factor(ifelse(x1 > 0, "high", "low"), levels = c("low", "high"))
+zi <- rbinom(N, 1, plogis(1.2 * x1 + 0.5 * (m == "b")))
+yi <- rbinom(N, 1, plogis(-0.4 + 0.3 * zi + 0.5 * (m == "b") + 0.9 * zi * (m == "b") + 0.8 * x1))
+dat_int <- data.frame(x1 = x1, m = m, stratum = stratum, z = zi, y = yi)
+
+ps_int <- glm(z ~ x1 + m, data = dat_int, family = binomial())
+dat_int$w <- propensity::wt_ate(ps_int, .exposure = dat_int$z, exposure_type = "binary")
+out_int <- glm(y ~ z * m + x1, data = dat_int, family = quasibinomial(), weights = w)
+mod_int <- propensity::ipw(ps_int, out_int, estimand = "ate")
+cond_int <- causalgenerics::as_conditional(mod_int)
+
+# One row per modifier level, labelled by the level it belongs to.
+sub <- avg_comparisons(cond_int, variables = "z", by = "m", newdata = dat_int)
+expect_equal(nrow(sub), 2)
+expect_equal(as.character(sub$m), c("a", "b"))
+expect_true(all(is.finite(sub$estimate)))
+expect_true(all(is.finite(sub$std.error)))
+expect_true(all(sub$std.error > 0))
+
+# The subgroup difference, which is the interaction contrast on the response
+# scale. A string hypothesis reads the rows in the order reported above, so
+# `b2 - b1` is the `b` subgroup minus the `a` subgroup.
+sub_diff <- avg_comparisons(
+    cond_int,
+    variables = "z",
+    by = "m",
+    newdata = dat_int,
+    hypothesis = "b2 - b1 = 0"
+)
+expect_equal(nrow(sub_diff), 1)
+expect_equivalent(
+    sub_diff$estimate,
+    sub$estimate[2] - sub$estimate[1],
+    tolerance = 1e-10
+)
+
+# Crossing the modifier with a second grouping gives the four cells a
+# difference in differences is built from. The row order is pinned because the
+# hypothesis below names rows by position: a silent reorder would leave the
+# string testing a different quantity without failing anywhere else.
+did <- avg_comparisons(
+    cond_int,
+    variables = "z",
+    by = c("m", "stratum"),
+    newdata = dat_int
+)
+expect_equal(nrow(did), 4)
+expect_equal(as.character(did$m), c("a", "a", "b", "b"))
+expect_equal(as.character(did$stratum), c("low", "high", "low", "high"))
+did_h <- avg_comparisons(
+    cond_int,
+    variables = "z",
+    by = c("m", "stratum"),
+    newdata = dat_int,
+    hypothesis = "(b4 - b3) - (b2 - b1) = 0"
+)
+expect_equal(nrow(did_h), 1)
+expect_equivalent(
+    did_h$estimate,
+    (did$estimate[4] - did$estimate[3]) - (did$estimate[2] - did$estimate[1]),
+    tolerance = 1e-10
+)
+
+# `cross = TRUE` reports the joint contrast of moving both variables rather
+# than one contrast per variable, so it is a single row, and its contrast
+# columns name the two variables it moved.
+cr <- avg_comparisons(
+    cond_int,
+    variables = c("z", "m"),
+    cross = TRUE,
+    newdata = dat_int
+)
+expect_equal(nrow(cr), 1)
+expect_equal(cr$term, "cross")
+expect_true(all(c("contrast_z", "contrast_m") %in% colnames(cr)))
+expect_equal(cr$contrast_z, "1 - 0")
+expect_equal(cr$contrast_m, "b - a")
+expect_true(is.finite(cr$std.error))
+
+# The same call made against the outcome model on its own reads the weights as
+# fixed numbers, so it reports the standard errors of a weighted fit and
+# accounts for nothing about how the weights were estimated. It is the same fit
+# read two ways, so the point estimates agree exactly; the standard errors do
+# not, which is what puts the weight-estimation correction on the subgroup rows
+# rather than only on the pooled ones. The size of the gap is a property of the
+# fixture, so only its direction is asserted.
+naive <- avg_comparisons(out_int, variables = "z", by = "m", newdata = dat_int)
+expect_equivalent(naive$estimate, sub$estimate, tolerance = 1e-10)
+expect_true(all(sub$std.error > naive$std.error))
+
+# The plotting surfaces are the computation above with a ggplot object around
+# it, and `condition` builds its own grid from the outcome model's frame. The
+# class is asserted and the drawing is not: what it would draw is the business
+# of the expectations above.
+if (!requiet("ggplot2")) {
+    exit_file("ggplot2 not installed")
+}
+pc <- plot_comparisons(cond_int, variables = "z", condition = "m")
+expect_true(inherits(pc, "ggplot"))
