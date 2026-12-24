@@ -65,6 +65,13 @@ expect_equivalent(h$estimate, known$estimate, tolerance = 1e-10)
 expect_equivalent(h$std.error, known$std.error, tolerance = 1e-6)
 expect_equivalent(h$statistic, h$estimate / h$std.error, tolerance = 1e-10)
 
+# A pooled result retains no data and no fitted models, so `inferences()` has
+# nothing to resample or redraw from, and is refused with a message saying so.
+expect_error(
+    inferences(h, method = "simulation", R = 10),
+    pattern = "retains no data"
+)
+
 # The pooled result refers its statistic and its p-value to t on the row's own
 # Barnard-Rubin degrees of freedom, and `hypotheses()` refers them to the normal
 # unless `df` says otherwise, so the p-values above are deliberately not

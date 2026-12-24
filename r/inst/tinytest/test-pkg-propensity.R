@@ -152,8 +152,8 @@ expect_equal(
     tolerance = 1e-6
 )
 
-# newdata is optional: causalgenerics registers model.frame.ipw, so
-# insight::get_data() recovers the estimation data from the outcome model.
+# newdata is optional: the default grid is the outcome model's data, which
+# marginaleffects attaches to the model it computes on.
 cmp_default <- avg_comparisons(cond, variables = "z")
 expect_equal(cmp_default$estimate, cmp$estimate, tolerance = 0)
 expect_equal(cmp_default$std.error, cmp$std.error, tolerance = 0)
@@ -189,6 +189,165 @@ expect_equivalent(hc$std.error, sqrt(diag(vcov(cond))), tolerance = 1e-6)
 # correct without needing a guard.
 j <- hypotheses(cond, joint = TRUE)
 expect_true(is.finite(j$statistic))
+
+# The conditional reading is computed on the weighted outcome model, so every
+# entry point that reads the model's predictors, formula, response, or weights
+# answers as a call made against that model does, with the same covariance.
+# That covariance is the outcome block of the joint estimation of the weights
+# and the outcome model.
+expect_equal(vcov(mod$outcome_mod), vcov(cond))
+
+# The fit is built inside a function, so that no variable of either model
+# exists outside its data: a lookup that missed the outcome model would
+# otherwise find a global of the same name and answer from it.
+fit_local <- function(outcome) {
+    set.seed(512)
+    n <- 400
+    d <- data.frame(x1 = rnorm(n), k = sample(0:2, n, replace = TRUE))
+    d$z <- rbinom(n, 1, plogis(0.8 * d$x1))
+    d$y <- rbinom(n, 1, plogis(-0.5 + 0.8 * d$z + 0.9 * d$x1 + 0.3 * d$k))
+    ps <- glm(z ~ x1, data = d, family = binomial())
+    d$w <- propensity::wt_ate(ps, .exposure = d$z, exposure_type = "binary")
+    out <- glm(
+        stats::as.formula(outcome),
+        data = d,
+        family = quasibinomial(),
+        weights = w
+    )
+    list(fit = propensity::ipw(ps, out, estimand = "ate"), data = d)
+}
+loc <- fit_local("y ~ z + x1")
+loc_cond <- causalgenerics::as_conditional(loc$fit)
+loc_out <- loc$fit$outcome_mod
+
+# Slopes and comparisons with no `variables` take every predictor of the
+# outcome model.
+s_cond <- slopes(loc_cond, newdata = loc$data)
+s_out <- slopes(loc_out, newdata = loc$data)
+expect_equal(nrow(s_cond), nrow(s_out))
+expect_equivalent(s_cond$estimate, s_out$estimate, tolerance = 1e-10)
+expect_equivalent(s_cond$std.error, s_out$std.error, tolerance = 1e-6)
+
+as_cond <- avg_slopes(loc_cond)
+as_out <- avg_slopes(loc_out)
+expect_equal(sort(as_cond$term), c("x1", "z"))
+expect_equal(as_cond$term, as_out$term)
+expect_equivalent(as_cond$estimate, as_out$estimate, tolerance = 1e-10)
+expect_equivalent(as_cond$std.error, as_out$std.error, tolerance = 1e-6)
+
+ac_cond <- avg_comparisons(loc_cond)
+ac_out <- avg_comparisons(loc_out)
+expect_equal(ac_cond$term, as_out$term)
+expect_equivalent(ac_cond$estimate, ac_out$estimate, tolerance = 1e-10)
+expect_equivalent(ac_cond$std.error, ac_out$std.error, tolerance = 1e-6)
+
+# Counterfactual predictions over the exposure need the other predictors from
+# the outcome model's data.
+ap_cond <- avg_predictions(loc_cond, variables = "z")
+ap_out <- avg_predictions(loc_out, variables = "z")
+expect_equal(nrow(ap_cond), 2)
+expect_equivalent(ap_cond$estimate, ap_out$estimate, tolerance = 1e-10)
+expect_equivalent(ap_cond$std.error, ap_out$std.error, tolerance = 1e-6)
+
+# A balanced grid crosses the predictors of the outcome model and not its
+# response or its weights.
+pb_cond <- predictions(loc_cond, newdata = "balanced")
+pb_out <- predictions(loc_out, newdata = "balanced")
+expect_equal(nrow(pb_cond), nrow(pb_out))
+expect_equivalent(pb_cond$estimate, pb_out$estimate, tolerance = 1e-10)
+expect_equivalent(pb_cond$std.error, pb_out$std.error, tolerance = 1e-6)
+
+# A counterfactual grid built inside the call reads the outcome model's data.
+cf_cond <- avg_comparisons(
+    loc_cond,
+    variables = "z",
+    newdata = datagrid(x1 = 0, grid_type = "counterfactual")
+)
+cf_out <- avg_comparisons(
+    loc_out,
+    variables = "z",
+    newdata = datagrid(x1 = 0, grid_type = "counterfactual")
+)
+expect_equivalent(cf_cond$estimate, cf_out$estimate, tolerance = 1e-10)
+expect_equivalent(cf_cond$std.error, cf_out$std.error, tolerance = 1e-6)
+
+# `wts = TRUE` averages with the weights of the outcome model.
+wt_cond <- avg_comparisons(loc_cond, variables = "z", wts = TRUE)
+wt_out <- avg_comparisons(loc_out, variables = "z", wts = TRUE)
+expect_equivalent(wt_cond$estimate, wt_out$estimate, tolerance = 1e-10)
+expect_equivalent(wt_cond$std.error, wt_out$std.error, tolerance = 1e-6)
+expect_equivalent(
+    wt_cond$estimate,
+    avg_comparisons(
+        loc_cond,
+        variables = "z",
+        wts = as.numeric(loc$data$w)
+    )$estimate,
+    tolerance = 1e-10
+)
+
+# A term wrapped in `factor()` contrasts the levels the outcome model was
+# fitted on.
+loc_k <- fit_local("y ~ z + factor(k) + x1")
+k_cond <- avg_comparisons(
+    causalgenerics::as_conditional(loc_k$fit),
+    variables = "k"
+)
+k_out <- avg_comparisons(loc_k$fit$outcome_mod, variables = "k")
+expect_equal(nrow(k_cond), 2)
+expect_equal(k_cond$contrast, k_out$contrast)
+expect_equivalent(k_cond$estimate, k_out$estimate, tolerance = 1e-10)
+expect_equivalent(k_cond$std.error, k_out$std.error, tolerance = 1e-6)
+
+# Resampling refits the model it resamples, and on the conditional reading that
+# would be the outcome model alone, with the weights held fixed: intervals that
+# ignore the estimation of the weights. It is refused, as is a direct refit.
+cmp_loc <- avg_comparisons(loc_cond, variables = "z")
+expect_error(
+    inferences(cmp_loc, method = "boot", R = 5),
+    pattern = "refit the outcome model alone"
+)
+expect_error(
+    avg_comparisons(loc_cond, variables = "z", vcov = "boot", R = 5),
+    pattern = "refit the outcome model alone"
+)
+expect_error(
+    refit(cmp_loc, data = loc$data),
+    pattern = "refit the outcome model alone"
+)
+# Simulation draws from the covariance the delta method uses, so it needs no
+# refit and is let through.
+cmp_sim <- inferences(cmp_loc, method = "simulation", R = 50)
+expect_true(cmp_sim$conf.low < cmp_sim$estimate)
+expect_true(cmp_sim$conf.high > cmp_sim$estimate)
+
+# A fit targeting the treated standardizes to the treated population, so the
+# averaged contrast needs the focal weights. Averaging over every row with the
+# propensity score as the weight is averaging over the treated, which is the
+# ATT this fit reports.
+dat_att <- dat
+dat_att$w_att <- propensity::wt_att(
+    ps_mod,
+    .exposure = dat_att$z,
+    exposure_type = "binary"
+)
+att_fit <- propensity::ipw(
+    ps_mod,
+    glm(y ~ z + x1, data = dat_att, family = quasibinomial(), weights = w_att),
+    estimand = "att"
+)
+known_att <- as.data.frame(att_fit)
+att_focal <- avg_comparisons(
+    causalgenerics::as_conditional(att_fit),
+    variables = "z",
+    newdata = dat_att,
+    wts = fitted(ps_mod)
+)
+expect_equivalent(
+    att_focal$estimate,
+    known_att$estimate[known_att$term == "rd"],
+    tolerance = 1e-6
+)
 
 # Categorical exposure: one row per non-reference level.
 if (!requiet("nnet")) {
@@ -251,6 +410,24 @@ known_lin <- as.data.frame(mod_lin)
 expect_equivalent(
     cmp_lin$estimate,
     known_lin$estimate[known_lin$term == "rd"],
+    tolerance = 1e-6
+)
+# A covariance matrix the user supplies is used as given, since it stands in for
+# the covariance this fit does not record. The standard error is the delta
+# method's J V J', with J the jacobian of the averaged contrast.
+cond_lin <- causalgenerics::as_conditional(mod_lin)
+V_lin <- 2 * vcov(mod_lin$outcome_mod)
+cmp_V <- avg_comparisons(cond_lin, variables = "z", newdata = dat, vcov = V_lin)
+X1 <- model.matrix(~z, transform(dat, z = 1))
+X0 <- model.matrix(~z, transform(dat, z = 0))
+b_lin <- coef(mod_lin$outcome_mod)
+fam <- mod_lin$outcome_mod$family
+J_lin <- colMeans(
+    fam$mu.eta(drop(X1 %*% b_lin)) * X1 - fam$mu.eta(drop(X0 %*% b_lin)) * X0
+)
+expect_equivalent(
+    cmp_V$std.error,
+    sqrt(drop(t(J_lin) %*% V_lin %*% J_lin)),
     tolerance = 1e-6
 )
 
