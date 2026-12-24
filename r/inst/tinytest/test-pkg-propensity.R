@@ -375,6 +375,8 @@ options(op)
 # Resampling refits the model it resamples, and on the conditional reading that
 # would be the outcome model alone, with the weights held fixed: intervals that
 # ignore the estimation of the weights. It is refused, as is a direct refit.
+# `refit()` is namespaced because lme4, glmmTMB, and gamlss export a generic of
+# the same name that masks it when one of them is attached.
 cmp_loc <- avg_comparisons(loc_cond, variables = "z")
 expect_error(
     inferences(cmp_loc, method = "boot", R = 5),
@@ -385,7 +387,7 @@ expect_error(
     pattern = "refit the outcome model alone"
 )
 expect_error(
-    refit(cmp_loc, data = loc$data),
+    marginaleffects::refit(cmp_loc, data = loc$data),
     pattern = "refit the outcome model alone"
 )
 # Simulation draws from the covariance the delta method uses, so it needs no
