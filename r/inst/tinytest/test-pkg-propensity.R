@@ -193,6 +193,12 @@ expect_error(
     get_predict(mod, newdata = head(dat)),
     pattern = "conditional-mode quantities"
 )
+# Without `newdata`, `get_predict()` predicts on the data attached to the `ipw`
+# result with `set_modeldata()`, as `predictions()` does.
+cond_50 <- set_modeldata(cond, head(dat, 50))
+expect_equal(nrow(get_predict(cond_50)), 50L)
+expect_equal(nrow(get_predict(cond_50)), nrow(predictions(cond_50)))
+expect_equal(nrow(get_predict(cond)), N)
 
 # Averaged contrasts on the conditional reading recover the reported risk
 # difference, because an equally weighted average of unit-level contrasts is the
