@@ -136,7 +136,7 @@ ipw_datagrid_model <- function(model) {
 #' @export
 get_predict.ipw <- function(
     model,
-    newdata = get_modeldata(model[["outcome_mod"]]),
+    newdata = get_modeldata(ipw_outcome_model(model)),
     type = "response",
     ...
 ) {

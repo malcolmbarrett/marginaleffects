@@ -159,7 +159,7 @@ get_predict(
 
 \method{get_predict}{ipw}(
   model,
-  newdata = get_modeldata(model[["outcome_mod"]]),
+  newdata = get_modeldata(ipw_outcome_model(model)),
   type = "response",
   ...
 )
