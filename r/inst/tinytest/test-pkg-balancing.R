@@ -78,14 +78,16 @@ expect_equal(
 # against the wrapped outcome model directly, which needs no support for the
 # `ipw` class.
 cmp <- avg_comparisons(cond, variables = "exposure", newdata = dat)
-cmp_route_a <- avg_comparisons(mod$outcome_mod, variables = "exposure", newdata = dat)
-expect_equivalent(cmp$estimate, cmp_route_a$estimate, tolerance = 1e-10)
-expect_equal(cmp$std.error, cmp_route_a$std.error, tolerance = 1e-6)
+cmp_out <- avg_comparisons(mod$outcome_mod, variables = "exposure", newdata = dat)
+expect_equivalent(cmp$estimate, cmp_out$estimate, tolerance = 1e-10)
+expect_equal(cmp$std.error, cmp_out$std.error, tolerance = 1e-6)
+# The covariance the standard errors use is the conditional reading's own.
+expect_equal(components(cmp, "vcov_model"), vcov(cond))
 
 slo <- avg_slopes(cond, variables = "x1", newdata = dat)
-slo_route_a <- avg_slopes(mod$outcome_mod, variables = "x1", newdata = dat)
-expect_equivalent(slo$estimate, slo_route_a$estimate, tolerance = 1e-10)
-expect_equal(slo$std.error, slo_route_a$std.error, tolerance = 1e-6)
+slo_out <- avg_slopes(mod$outcome_mod, variables = "x1", newdata = dat)
+expect_equivalent(slo$estimate, slo_out$estimate, tolerance = 1e-10)
+expect_equal(slo$std.error, slo_out$std.error, tolerance = 1e-6)
 
 # Averaged contrasts on the conditional reading recover the reported risk
 # difference, because an equally weighted average of unit-level contrasts is the
@@ -180,9 +182,11 @@ expect_equivalent(ap_cond$estimate, ap_out$estimate, tolerance = 1e-10)
 expect_equivalent(ap_cond$std.error, ap_out$std.error, tolerance = 1e-6)
 
 # A balanced grid crosses the predictors of the outcome model and not its
-# response or its weights.
-pb_cond <- predictions(loc_cond, newdata = "balanced")
-pb_out <- predictions(loc_out, newdata = "balanced")
+# response or its weights. The type is named because the conditional reading
+# resolves an unspecified type as a glm does, and the wrapped outcome model,
+# whose class marginaleffects does not list, does not.
+pb_cond <- predictions(loc_cond, newdata = "balanced", type = "response")
+pb_out <- predictions(loc_out, newdata = "balanced", type = "response")
 expect_equal(nrow(pb_cond), nrow(pb_out))
 expect_equivalent(pb_cond$estimate, pb_out$estimate, tolerance = 1e-10)
 expect_equivalent(pb_cond$std.error, pb_out$std.error, tolerance = 1e-6)

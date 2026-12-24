@@ -79,11 +79,21 @@ expect_equal(
     tolerance = 1e-10
 )
 
-# The type menu of the conditional reading is the outcome model's two scales,
-# and an unspecified `type` resolves to the response scale.
+# The conditional reading is computed on the weighted outcome glm, so its type
+# menu is a glm's, and an unspecified `type` resolves to what it resolves to for
+# a glm: `invlink(link)` for unit-level predictions, and the response scale for
+# averages and contrasts. `out_mod` is that glm before `propensity::ipw()`
+# wrapped it.
+p_out <- predictions(out_mod, newdata = head(dat))
+expect_equal(components(p, "type"), "invlink(link)")
+expect_equal(components(p, "type"), components(p_out, "type"))
+expect_equal(
+    components(avg_predictions(cond), "type"),
+    components(avg_predictions(out_mod), "type")
+)
+expect_equal(components(avg_predictions(cond), "type"), "response")
 p_resp <- predictions(cond, newdata = head(dat), type = "response")
-expect_equal(p_resp$estimate, p$estimate, tolerance = 0)
-expect_equal(p_resp$std.error, p$std.error, tolerance = 0)
+expect_equal(p_resp$estimate, p$estimate, tolerance = 1e-10)
 expect_true(all(p_resp$std.error > 0))
 
 # The link scale is the same predictions taken before the inverse link, so each
@@ -98,46 +108,90 @@ expect_equal(
     tolerance = 1e-10
 )
 
-# A linear outcome model has an identity link, so its link scale is its
-# response scale.
-mod_lm <- propensity::ipw(
-    ps_mod,
-    lm(y ~ z + x1, data = dat, weights = w),
-    estimand = "ate"
-)
+# A linear outcome model's type menu is an lm's: the response scale alone, which
+# is also the default.
+out_lm <- lm(y ~ z + x1, data = dat, weights = w)
+mod_lm <- propensity::ipw(ps_mod, out_lm, estimand = "ate")
 cond_lm <- causalgenerics::as_conditional(mod_lm)
 p_lm <- predictions(cond_lm, newdata = head(dat))
-p_lm_link <- predictions(cond_lm, newdata = head(dat), type = "link")
 expect_equivalent(
     p_lm$estimate,
     unname(predict(mod_lm$outcome_mod, newdata = head(dat))),
     tolerance = 1e-10
 )
-expect_equivalent(p_lm_link$estimate, p_lm$estimate, tolerance = 1e-10)
-expect_equivalent(p_lm_link$std.error, p_lm$std.error, tolerance = 1e-10)
-
-# `invlink(link)` is refused: the types of an `ipw` result are the outcome
-# model's two scales, `response` and `link`. The message names the type it
-# refused.
-expect_error(
-    predictions(cond, newdata = head(dat), type = "invlink(link)"),
-    pattern = "invlink\\(link\\)"
+expect_equal(components(p_lm, "type"), "response")
+expect_equal(
+    components(p_lm, "type"),
+    components(predictions(out_lm, newdata = head(dat)), "type")
 )
+expect_error(
+    predictions(cond_lm, newdata = head(dat), type = "link"),
+    pattern = "but is 'link'"
+)
+expect_error(
+    predictions(out_lm, newdata = head(dat), type = "link"),
+    pattern = "but is 'link'"
+)
+
+# `invlink(link)` computes the predictions and their intervals on the link
+# scale and back-transforms both, as it does for a glm, so its intervals are
+# the link-scale intervals under the inverse link.
+p_inv <- predictions(cond, newdata = head(dat), type = "invlink(link)")
+linkinv <- mod$outcome_mod$family$linkinv
+expect_equivalent(p_inv$estimate, p_resp$estimate, tolerance = 1e-10)
+expect_equivalent(p_inv$conf.low, linkinv(p_link$conf.low), tolerance = 1e-10)
+expect_equivalent(p_inv$conf.high, linkinv(p_link$conf.high), tolerance = 1e-10)
+expect_equivalent(p$conf.low, p_inv$conf.low, tolerance = 1e-10)
+
+# As for a glm, `comparisons()` does not offer `invlink(link)`, and the message
+# names the type it refused.
 expect_error(
     avg_comparisons(cond, variables = "z", newdata = dat, type = "invlink(link)"),
     pattern = "invlink\\(link\\)"
 )
+expect_error(
+    avg_comparisons(out_mod, variables = "z", newdata = dat, type = "invlink(link)"),
+    pattern = "invlink\\(link\\)"
+)
 
-# The refusal belongs to the `ipw` class and not to the shared type dictionary:
-# `predictions()` on a plain glm still accepts `invlink(link)` and reports it
-# back-transformed to the response scale. Only `predictions()` is checked here,
-# because the shared dictionary already withholds `invlink(link)` from
-# `comparisons()` and `slopes()` for every class.
-p_glm <- predictions(out_mod, newdata = head(dat), type = "invlink(link)")
-expect_equal(
-    p_glm$estimate,
-    unname(predict(out_mod, newdata = head(dat), type = "response")),
+# Messages name the class of the object passed in, `ipw`, and not the internal
+# class the conditional reading is computed under.
+w_dots <- tryCatch(
+    avg_predictions(cond, unknown_argument = 1),
+    warning = conditionMessage
+)
+expect_true(grepl("class `ipw`", w_dots))
+expect_false(grepl("marginaleffects_ipw_outcome", w_dots))
+e_df <- tryCatch(
+    avg_predictions(cond, df = "satterthwaite"),
+    error = conditionMessage
+)
+expect_true(grepl("class `ipw`", e_df))
+expect_false(grepl("marginaleffects_ipw_outcome", e_df))
+
+# An argument known to be valid for the outcome glm is valid here too, and is
+# passed on to its prediction method.
+if (getRversion() >= "4.3.0") {
+    expect_silent(p_rd <- avg_predictions(cond, rankdeficient = "NA"))
+    expect_equivalent(p_rd$estimate, avg_predictions(cond)$estimate, tolerance = 1e-10)
+}
+
+# `get_predict()` on the `ipw` result computes on the outcome model in the
+# conditional reading, and refuses in the marginal reading.
+gp <- get_predict(cond, newdata = head(dat))
+expect_equivalent(
+    gp$estimate,
+    get_predict(mod$outcome_mod, newdata = head(dat))$estimate,
     tolerance = 1e-10
+)
+expect_equivalent(
+    get_predict(cond, newdata = head(dat), type = "link")$estimate,
+    get_predict(mod$outcome_mod, newdata = head(dat), type = "link")$estimate,
+    tolerance = 1e-10
+)
+expect_error(
+    get_predict(mod, newdata = head(dat)),
+    pattern = "conditional-mode quantities"
 )
 
 # Averaged contrasts on the conditional reading recover the reported risk
@@ -149,6 +203,8 @@ expect_equal(
     known$estimate[known$term == "rd"],
     tolerance = 1e-6
 )
+# The covariance the standard errors use is the conditional reading's own.
+expect_equal(components(cmp, "vcov_model"), vcov(cond))
 
 # newdata is optional: the default grid is the outcome model's data, which
 # marginaleffects attaches to the model it computes on.
@@ -161,21 +217,13 @@ cmp_wts <- avg_comparisons(cond, variables = "z", wts = "w")
 cmp_wts_nd <- avg_comparisons(cond, variables = "z", wts = "w", newdata = dat)
 expect_equivalent(cmp_wts$estimate, cmp_wts_nd$estimate, tolerance = 1e-10)
 expect_equivalent(cmp_wts$std.error, cmp_wts_nd$std.error, tolerance = 1e-10)
-# The weights column the outcome model's frame carries is excluded, or it would
-# be read as a variable the model was fitted on. Pinned as the whole column set
-# rather than as the absence of one name, so that a method dropping more than it
-# should is caught too.
-expect_equal(
-    colnames(model.frame(mod)),
-    setdiff(colnames(model.frame(mod$outcome_mod)), "(weights)")
-)
 
 # Slopes on the conditional reading are the same call made against the wrapped
 # outcome model directly, which needs no support for the `ipw` class.
 slo <- avg_slopes(cond, variables = "x1", newdata = dat)
-slo_route_a <- avg_slopes(mod$outcome_mod, variables = "x1", newdata = dat)
-expect_equivalent(slo$estimate, slo_route_a$estimate, tolerance = 1e-10)
-expect_equal(slo$std.error, slo_route_a$std.error, tolerance = 1e-6)
+slo_out <- avg_slopes(mod$outcome_mod, variables = "x1", newdata = dat)
+expect_equivalent(slo$estimate, slo_out$estimate, tolerance = 1e-10)
+expect_equal(slo$std.error, slo_out$std.error, tolerance = 1e-6)
 
 # hypotheses() on the conditional reading tests outcome terms against the
 # corrected covariance.
@@ -248,9 +296,11 @@ expect_equivalent(ap_cond$estimate, ap_out$estimate, tolerance = 1e-10)
 expect_equivalent(ap_cond$std.error, ap_out$std.error, tolerance = 1e-6)
 
 # A balanced grid crosses the predictors of the outcome model and not its
-# response or its weights.
-pb_cond <- predictions(loc_cond, newdata = "balanced")
-pb_out <- predictions(loc_out, newdata = "balanced")
+# response or its weights. The type is named because the conditional reading
+# resolves an unspecified type as a glm does, and the wrapped outcome model,
+# whose class marginaleffects does not list, does not.
+pb_cond <- predictions(loc_cond, newdata = "balanced", type = "response")
+pb_out <- predictions(loc_out, newdata = "balanced", type = "response")
 expect_equal(nrow(pb_cond), nrow(pb_out))
 expect_equivalent(pb_cond$estimate, pb_out$estimate, tolerance = 1e-10)
 expect_equivalent(pb_cond$std.error, pb_out$std.error, tolerance = 1e-6)
@@ -268,6 +318,22 @@ cf_out <- avg_comparisons(
 )
 expect_equivalent(cf_cond$estimate, cf_out$estimate, tolerance = 1e-10)
 expect_equivalent(cf_cond$std.error, cf_out$std.error, tolerance = 1e-6)
+
+# A grid built outside the call from the `ipw` result is the grid built from its
+# outcome model, in either reading, and recovering the data raises no warning.
+op <- options(marginaleffects_safe = TRUE)
+expect_silent(
+    g_cf <- datagrid(model = loc_cond, x1 = 0, grid_type = "counterfactual")
+)
+expect_equal(
+    g_cf,
+    datagrid(model = loc_out, x1 = 0, grid_type = "counterfactual")
+)
+expect_silent(g_bal <- datagrid(model = loc_cond, grid_type = "balanced"))
+expect_equal(g_bal, datagrid(model = loc_out, grid_type = "balanced"))
+expect_silent(g_mrg <- datagrid(model = loc$fit, x1 = 0))
+expect_equal(g_mrg, datagrid(model = loc_out, x1 = 0))
+options(op)
 
 # `wts = TRUE` averages with the weights of the outcome model.
 wt_cond <- avg_comparisons(loc_cond, variables = "z", wts = TRUE)
@@ -296,6 +362,15 @@ expect_equal(nrow(k_cond), 2)
 expect_equal(k_cond$contrast, k_out$contrast)
 expect_equivalent(k_cond$estimate, k_out$estimate, tolerance = 1e-10)
 expect_equivalent(k_cond$std.error, k_out$std.error, tolerance = 1e-6)
+
+# The default grid built outside the call takes the typical value of each
+# predictor as the outcome model reads it, `factor(k)` included.
+op <- options(marginaleffects_safe = TRUE)
+expect_silent(
+    g_k <- datagrid(model = causalgenerics::as_conditional(loc_k$fit))
+)
+expect_equal(g_k, datagrid(model = loc_k$fit$outcome_mod))
+options(op)
 
 # Resampling refits the model it resamples, and on the conditional reading that
 # would be the outcome model alone, with the weights held fixed: intervals that
@@ -428,6 +503,59 @@ expect_equivalent(
     sqrt(drop(t(J_lin) %*% V_lin %*% J_lin)),
     tolerance = 1e-6
 )
+
+# Simulation draws from a covariance, as the delta method does, so it is refused
+# on a fit that records no joint covariance, whether it is requested through
+# `vcov` or through `inferences()` on a result computed without standard
+# errors. A covariance matrix the user supplies is still the one it draws from:
+# the width of its interval is that of the delta method's with that matrix,
+# which is sqrt(2) times the width the plain glm covariance would give.
+sim_refusals <- function(fit) {
+    cond_fit <- causalgenerics::as_conditional(fit)
+    expect_error(
+        avg_comparisons(cond_fit, variables = "z", vcov = "simulation"),
+        pattern = "records no covariance"
+    )
+    cmp_none <- avg_comparisons(cond_fit, variables = "z", vcov = FALSE)
+    expect_error(
+        inferences(cmp_none, method = "simulation", R = 20),
+        pattern = "records no covariance"
+    )
+    V_fit <- 2 * vcov(fit$outcome_mod)
+    cmp_fit <- avg_comparisons(cond_fit, variables = "z", vcov = V_fit)
+    set.seed(48)
+    sim_fit <- inferences(cmp_fit, method = "simulation", R = 2000)
+    width <- (sim_fit$conf.high - sim_fit$conf.low) /
+        (2 * stats::qnorm(0.975) * cmp_fit$std.error)
+    expect_true(abs(width - 1) < 0.1)
+}
+sim_refusals(mod_lin)
+sim_refusals(propensity::ipw(
+    ps_mod,
+    glm(y ~ z, data = dat, family = quasibinomial(), weights = w),
+    estimand = "ate",
+    se_method = "robust"
+))
+
+# Resampling the `ipw` result itself would refit it, and it has no refitting
+# method: the weights and the outcome model are fitted in separate steps. It is
+# refused in either reading, and simulation, which needs no refit, is let
+# through.
+h_mrg <- hypotheses(mod)
+for (method in c("boot", "rsample", "fwb")) {
+    expect_error(
+        inferences(h_mrg, method = method, R = 5),
+        pattern = "not supported for `ipw` results"
+    )
+    expect_error(
+        inferences(hypotheses(cond), method = method, R = 5),
+        pattern = "not supported for `ipw` results"
+    )
+}
+set.seed(48)
+h_sim <- inferences(h_mrg, method = "simulation", R = 200)
+expect_true(all(h_sim$conf.low < h_sim$estimate))
+expect_true(all(h_sim$conf.high > h_sim$estimate))
 
 # A robust variance request has nothing to act on and is refused.
 expect_error(

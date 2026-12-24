@@ -144,6 +144,16 @@ expect_error(
     avg_comparisons(pooled_cond, variables = "z", newdata = head(dat, 3)),
     pattern = "retains no fitted outcome model"
 )
+# The same holds for the direct entry points: there is no outcome model to
+# predict from or to build a grid from.
+expect_error(
+    get_predict(pooled_cond, newdata = head(dat, 3)),
+    pattern = "retains no fitted outcome model"
+)
+expect_error(
+    datagrid(model = pooled, x1 = 0),
+    pattern = "retains no fitted outcome model"
+)
 
 # A robust variance request has nothing to act on, exactly as on an unpooled
 # result: the pooled covariance is Rubin's combination of covariances the
