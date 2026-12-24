@@ -43,6 +43,11 @@ expect_equal(h$term, names(coef(mod)))
 expect_equivalent(h$estimate, known$estimate, tolerance = 1e-10)
 expect_equivalent(h$std.error, known$std.error, tolerance = 1e-6)
 
+# The model data is the outcome model's, so recovering it raises no warning.
+op <- options(marginaleffects_safe = TRUE)
+expect_silent(hypotheses(mod))
+options(op)
+
 # A non-linear transform, checked against the delta method by hand. A string
 # hypothesis reports lhs - rhs, hence the "- 1".
 rr <- exp(known$estimate[known$term == "log(rr)"])
@@ -93,6 +98,24 @@ expect_equal(
     tolerance = 1e-10
 )
 
+# A linear outcome model has an identity link, so its link scale is its
+# response scale.
+mod_lm <- propensity::ipw(
+    ps_mod,
+    lm(y ~ z + x1, data = dat, weights = w),
+    estimand = "ate"
+)
+cond_lm <- causalgenerics::as_conditional(mod_lm)
+p_lm <- predictions(cond_lm, newdata = head(dat))
+p_lm_link <- predictions(cond_lm, newdata = head(dat), type = "link")
+expect_equivalent(
+    p_lm$estimate,
+    unname(predict(mod_lm$outcome_mod, newdata = head(dat))),
+    tolerance = 1e-10
+)
+expect_equivalent(p_lm_link$estimate, p_lm$estimate, tolerance = 1e-10)
+expect_equivalent(p_lm_link$std.error, p_lm$std.error, tolerance = 1e-10)
+
 # `invlink(link)` is refused. It asks for the link-scale computation to be
 # reported on the response scale, and the back-transformation is looked up from
 # the model object, which supplies none for an `ipw` result: the link-scale
@@ -134,6 +157,12 @@ expect_equal(
 cmp_default <- avg_comparisons(cond, variables = "z")
 expect_equal(cmp_default$estimate, cmp$estimate, tolerance = 0)
 expect_equal(cmp_default$std.error, cmp$std.error, tolerance = 0)
+# The default grid is the outcome model's data, which keeps the columns the
+# outcome model does not use, so `wts` can name one of them.
+cmp_wts <- avg_comparisons(cond, variables = "z", wts = "w")
+cmp_wts_nd <- avg_comparisons(cond, variables = "z", wts = "w", newdata = dat)
+expect_equivalent(cmp_wts$estimate, cmp_wts_nd$estimate, tolerance = 1e-10)
+expect_equivalent(cmp_wts$std.error, cmp_wts_nd$std.error, tolerance = 1e-10)
 # The weights column the outcome model's frame carries is excluded, or it would
 # be read as a variable the model was fitted on. Pinned as the whole column set
 # rather than as the absence of one name, so that a method dropping more than it
@@ -209,6 +238,21 @@ expect_error(
 )
 h_lin <- hypotheses(mod_lin)
 expect_equivalent(h_lin$std.error, as.data.frame(mod_lin)$std.error, tolerance = 1e-6)
+# Point estimates need no covariance, so `vcov = FALSE` is let through. The
+# outcome model is saturated in the exposure, so the averaged contrast is the
+# reported risk difference.
+cmp_lin <- avg_comparisons(
+    causalgenerics::as_conditional(mod_lin),
+    variables = "z",
+    newdata = dat,
+    vcov = FALSE
+)
+known_lin <- as.data.frame(mod_lin)
+expect_equivalent(
+    cmp_lin$estimate,
+    known_lin$estimate[known_lin$term == "rd"],
+    tolerance = 1e-6
+)
 
 # A robust variance request has nothing to act on and is refused.
 expect_error(
