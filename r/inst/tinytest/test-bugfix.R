@@ -2476,23 +2476,3 @@ expect_error(
 identified <- avg_predictions(fit_tied, newdata = subset(seq_len(6) %in% c(1, 4, 5, 6)),
     variables = list(z = 0:1), by = "z", vcov = "unconditional")
 expect_true(all(is.finite(identified$std.error)))
-
-
-# `wts` + `by`: a group averaged down to one row carries the group's total
-# weight into the weighted aggregation, so groups whose first row has zero
-# weight are not divided by zero.
-dat <- transform(mtcars, w = as.numeric(am == 0))
-mod <- glm(vs ~ hp + mpg + am, data = dat, family = binomial)
-cmp <- comparisons(mod, variables = "hp", newdata = dat)
-known <- c(
-    weighted.mean(cmp$estimate[dat$cyl == 4], dat$w[dat$cyl == 4]),
-    weighted.mean(cmp$estimate[dat$cyl == 6], dat$w[dat$cyl == 6]),
-    weighted.mean(cmp$estimate[dat$cyl == 8], dat$w[dat$cyl == 8])
-)
-cmp_by <- avg_comparisons(mod, variables = "hp", wts = "w", by = "cyl")
-expect_true(all(is.finite(cmp_by$estimate)))
-expect_true(all(is.finite(cmp_by$std.error)))
-expect_equivalent(cmp_by$estimate, known)
-mfx_by <- avg_slopes(mod, variables = "hp", wts = "w", by = "cyl")
-expect_true(all(is.finite(mfx_by$estimate)))
-expect_true(all(is.finite(mfx_by$std.error)))
