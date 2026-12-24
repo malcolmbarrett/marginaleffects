@@ -525,6 +525,7 @@ Some of the most common \code{type} values are:\tabular{ll}{
    hetprob \tab pr, xb \cr
    hurdle \tab response, prob, count, zero \cr
    hxlr \tab location, cumprob, scale, density \cr
+   ipw \tab response, link \cr
    iv_robust \tab response \cr
    ivpml \tab pr, xb \cr
    ivreg \tab response \cr

@@ -1,6 +1,6 @@
 Package: marginaleffects
 Title: Predictions, Comparisons, Slopes, Marginal Means, and Hypothesis Tests
-Version: 1.0.0.10018
+Version: 1.0.0.10019
 Authors@R:
     c(person(given = "Vincent",
              family = "Arel-Bundock",
@@ -52,6 +52,7 @@ Suggests:
     aod,
     adrftools,
     arrow,
+    balancing (>= 0.1.0),
     bayestestR,
     bench,
     betareg,
@@ -67,6 +68,7 @@ Suggests:
     car,
     carData,
     causaldata,
+    causalgenerics (>= 0.2.0),
     clarify,
     cjoint,
     cobalt,
@@ -151,6 +153,7 @@ Suggests:
     polspline,
     posterior,
     probably,
+    propensity (>= 0.2.0),
     pscl,
     purrr,
     quantreg,
@@ -279,6 +282,7 @@ Collate:
     'methods_nnet.R'
     'methods_brglm2.R'
     'methods_brms.R'
+    'methods_causalgenerics.R'
     'methods_crch.R'
     'methods_dataframe.R'
     'methods_dbarts.R'

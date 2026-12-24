@@ -62,6 +62,8 @@ hxlr,location
 hxlr,cumprob
 hxlr,scale
 hxlr,density
+ipw,response
+ipw,link
 ivpml,pr
 ivpml,xb
 flexsurvreg,survival,
