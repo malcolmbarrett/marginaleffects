@@ -62,6 +62,7 @@ hxlr,location
 hxlr,cumprob
 hxlr,scale
 hxlr,density
+ipw,invlink(link)
 ipw,response
 ipw,link
 ivpml,pr

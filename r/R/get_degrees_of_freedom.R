@@ -58,7 +58,7 @@ add_degrees_of_freedom <- function(mfx, df = Inf, by = NULL, hypothesis = NULL, 
         )
         if (inherits(tmp, "try-error")) {
             msg <- "Unable to extract degrees of freedom of type `%s` for model of class `%s`."
-            stop_sprintf(msg, df, class(model)[1])
+            stop_sprintf(msg, df, model_class_label(model))
         }
         df <- tmp
     } else if (

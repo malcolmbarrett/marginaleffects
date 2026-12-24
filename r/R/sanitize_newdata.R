@@ -160,7 +160,7 @@ sanitize_newdata <- function(mfx, newdata, by, wts) {
     # Validate that we have a data.frame
     if (!inherits(newdata, "data.frame")) {
         msg <- "Unable to extract the data from model of class `%s`. This can happen in a variety of cases, such as when a `marginaleffects` package function is called from inside a user-defined function, or using an `*apply()`-style operation on a list. Please supply a data frame explicitly via the `newdata` argument."
-        msg <- sprintf(msg, class(model)[1])
+        msg <- sprintf(msg, model_class_label(model))
         stop_sprintf(msg)
     }
     newdata_vclass <- attr(newdata, "marginaleffects_variable_class")

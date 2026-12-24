@@ -31,11 +31,18 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
         "at" # topmodels procast
     )
 
-    model_class <- class(model)[1]
+    model_class <- model_class_label(model)
+    # The conditional reading of an `ipw` result is computed on its outcome
+    # model, whose prediction method receives these arguments.
+    valid_class <- if (inherits(model, "marginaleffects_ipw_outcome")) {
+        intersect(class(model), names(valid))[1L]
+    } else {
+        model_class
+    }
 
     good <- NULL
-    if (model_class %in% names(valid)) {
-        good <- valid[[model_class]]
+    if (valid_class %in% names(valid)) {
+        good <- valid[[valid_class]]
     }
 
     backward_compatibility <- c("conf.level")
@@ -43,12 +50,12 @@ sanity_dots <- function(model, calling_function = NULL, ...) {
 
     bad <- setdiff(...names(), c(good, white_list))
     if (length(bad) > 0) {
-        if (model_class %in% names(valid)) {
+        if (valid_class %in% names(valid)) {
             msg <- sprintf(
                 "These arguments are not known to be supported for models of class `%s`: %s. These arguments are known to be valid: %s. All arguments are still passed to the model-specific prediction function, but users are encouraged to check if the argument is indeed supported by their modeling package. Please file a request on Github if you believe that an unknown argument should be added to the `marginaleffects` white list of known arguments, in order to avoid raising this warning: https://github.com/vincentarelbundock/marginaleffects/issues",
                 model_class,
                 toString(bad),
-                toString(valid[[model_class]])
+                toString(valid[[valid_class]])
             )
         } else {
             msg <- sprintf(

@@ -30,7 +30,8 @@
 \alias{get_predict.multinom}
 \alias{get_predict.brmultinom}
 \alias{get_predict.brmsfit}
-\alias{get_predict.marginaleffects_ipw_outcome}
+\alias{get_predict.ipw}
+\alias{get_predict.ipw_pooled}
 \alias{get_predict.crch}
 \alias{get_predict.bart}
 \alias{get_predict.fixest}
@@ -156,7 +157,14 @@ get_predict(
 
 \method{get_predict}{brmsfit}(model, newdata = get_modeldata(model), type = "response", ...)
 
-\method{get_predict}{marginaleffects_ipw_outcome}(model, newdata, type = "response", ...)
+\method{get_predict}{ipw}(
+  model,
+  newdata = get_modeldata(model[["outcome_mod"]]),
+  type = "response",
+  ...
+)
+
+\method{get_predict}{ipw_pooled}(model, newdata, type = "response", ...)
 
 \method{get_predict}{crch}(model, newdata = NULL, type = "location", ...)
 

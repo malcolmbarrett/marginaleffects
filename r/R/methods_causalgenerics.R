@@ -65,10 +65,13 @@ sanitize_model_specific.ipw <- function(
     calling_function = "unknown",
     ...
 ) {
-    # `hypotheses()` is correct in either reading and on every standard error
-    # method, so it is always let through, and it computes on the `ipw` result
-    # itself. Every prediction-based entry point arrives as "predictions" or
-    # "comparisons", slopes included.
+    # `hypotheses()` computes on the `ipw` result itself, with the covariance
+    # its `vcov()` method reports for the active reading, so it is let through
+    # in either reading. A conditional reading that records no covariance from
+    # the joint estimation of the weights and the outcome has a `vcov()` method
+    # that fails with its own message, so there only `vcov = FALSE` or a
+    # covariance matrix the user supplies gets a result. Every prediction-based
+    # entry point arrives as "predictions" or "comparisons", slopes included.
     if (identical(calling_function, "hypotheses")) {
         # The `ipw` result keeps no data of its own, and its `model.frame()`
         # method drops the columns the outcome model did not use, such as the
@@ -83,21 +86,29 @@ sanitize_model_specific.ipw <- function(
     }
 
     if (!identical(model[["effects"]], "conditional")) {
-        stop_sprintf(
-            "Predictions, comparisons, and slopes are conditional-mode quantities: they are per-row functions of the weighted outcome model, and this `ipw` result is presenting its marginal (population-averaged) effects. Call `as_conditional()` on it first, or use `hypotheses()` to test the marginal effects directly."
-        )
+        stop_ipw_marginal_rows()
     }
 
-    # The conditional reading is the weighted outcome model, so predictions,
-    # comparisons, and slopes are computed on that model, and everything that
-    # reads the model's formula, predictors, response, weights, or data reads
-    # it as it would for any other fit of its class. Its `vcov()` is the outcome
-    # block of the joint covariance of the weights and the outcome when the
-    # fitting package recorded one. The added class carries the covariance
-    # checks of `sanitize_model_specific.marginaleffects_ipw_outcome()` with the
-    # model, so they apply again when a result is evaluated again, as
-    # `refit()` does, and it refuses a refit that would ignore the estimation of
-    # the weights.
+    sanitize_model_specific(
+        ipw_outcome_model(model),
+        vcov = vcov,
+        calling_function = calling_function,
+        ...
+    )
+}
+
+
+# The conditional reading is the weighted outcome model, so predictions,
+# comparisons, slopes, and grids are computed on that model, and everything
+# that reads the model's formula, predictors, response, weights, or data reads
+# it as it would for any other fit of its class. Its `vcov()` is the outcome
+# block of the joint covariance of the weights and the outcome when the fitting
+# package recorded one. The added class carries the covariance checks of
+# `check_ipw_outcome_vcov()` with the model, so they apply again wherever the
+# covariance is read, as when a result is evaluated again by `refit()` or drawn
+# from by simulation, and it refuses a refit that would ignore the estimation
+# of the weights.
+ipw_outcome_model <- function(model) {
     outcome <- model[["outcome_mod"]]
     modeldata <- attr(model, "marginaleffects_modeldata") %||%
         get_modeldata(outcome)
@@ -105,12 +116,34 @@ sanitize_model_specific.ipw <- function(
         outcome <- set_modeldata(outcome, modeldata)
     }
     class(outcome) <- c("marginaleffects_ipw_outcome", class(outcome))
-    sanitize_model_specific(
-        outcome,
-        vcov = vcov,
-        calling_function = calling_function,
-        ...
-    )
+    outcome
+}
+
+
+# A grid is built from the predictors and data of the outcome model, which is
+# the same model in either reading, so `datagrid()` needs no covariance and no
+# particular reading.
+ipw_datagrid_model <- function(model) {
+    if (inherits(model, "ipw_pooled")) {
+        stop_ipw_pooled_rows()
+    }
+    ipw_outcome_model(model)
+}
+
+
+#' @include get_predict.R
+#' @rdname get_predict
+#' @export
+get_predict.ipw <- function(
+    model,
+    newdata = get_modeldata(model[["outcome_mod"]]),
+    type = "response",
+    ...
+) {
+    if (!identical(model[["effects"]], "conditional")) {
+        stop_ipw_marginal_rows()
+    }
+    get_predict(ipw_outcome_model(model), newdata = newdata, type = type, ...)
 }
 
 
@@ -121,6 +154,22 @@ sanitize_model_specific.marginaleffects_ipw_outcome <- function(
     vcov = NULL,
     ...
 ) {
+    check_ipw_outcome_vcov(model, vcov)
+    NextMethod()
+}
+
+
+#' @rdname get_vcov
+#' @export
+get_vcov.marginaleffects_ipw_outcome <- function(model, vcov = NULL, ...) {
+    # Simulation reads the covariance here directly, after the request it
+    # replays was sanitized with `vcov = FALSE`.
+    check_ipw_outcome_vcov(model, vcov)
+    NextMethod()
+}
+
+
+check_ipw_outcome_vcov <- function(model, vcov) {
     user_matrix <- isTRUE(checkmate::check_matrix(vcov))
 
     # The covariance comes from the fitting package's own stacked estimating
@@ -146,27 +195,12 @@ sanitize_model_specific.marginaleffects_ipw_outcome <- function(
             "The conditional reading of this `ipw` result records no covariance from the joint estimation of the weights and the outcome, so standard errors here would ignore the estimation of the weights. Refit with a standard error method that produces one, supply a covariance matrix to `vcov`, or use `hypotheses()` on the marginal reading, which is correct either way."
         )
     }
-
-    NextMethod()
+    invisible(TRUE)
 }
 
 
-#' @include get_predict.R
-#' @rdname get_predict
-#' @export
-get_predict.marginaleffects_ipw_outcome <- function(
-    model,
-    newdata,
-    type = "response",
-    ...
-) {
-    # A linear outcome model has an identity link, and `predict.lm()` knows no
-    # "link" type.
-    if (identical(type, "link") && !inherits(model, "glm")) {
-        type <- "response"
-    }
-    NextMethod()
-}
+# Inference methods that refit the model on resampled or held-out data.
+ipw_refit_methods <- c("boot", "fwb", "rsample", "conformal_cv+", "conformal_full")
 
 
 # Resampling refits the model it resamples, which here is the outcome model
@@ -179,9 +213,29 @@ sanity_inferences_model.marginaleffects_ipw_outcome <- function(
     estimator = NULL,
     ...
 ) {
-    refits <- c("boot", "fwb", "rsample", "conformal_cv+", "conformal_full")
-    if (is.null(estimator) && method %in% refits) {
+    if (is.null(estimator) && method %in% ipw_refit_methods) {
         stop_ipw_refit(sprintf('`inferences(method = "%s")`', method))
+    }
+    invisible(TRUE)
+}
+
+
+# `hypotheses()` computes on the `ipw` result itself, in either reading, and
+# resampling it would refit it. The weights and the outcome model are fitted in
+# separate steps, so the result has no method that refits both. Simulation
+# draws from its covariance and needs no refit.
+sanity_inferences_model.ipw <- function(
+    model,
+    method,
+    data_train = NULL,
+    estimator = NULL,
+    ...
+) {
+    if (is.null(estimator) && method %in% ipw_refit_methods) {
+        stop_sprintf(
+            "`inferences(method = \"%s\")` is not supported for `ipw` results. It would refit the result on each resample, and an `ipw` result has no method that refits the weights and the outcome model together. The default standard errors already account for the estimation of the weights. To resample, supply an `estimator` function to `inferences()` that refits both.",
+            method
+        )
     }
     invisible(TRUE)
 }
@@ -189,6 +243,13 @@ sanity_inferences_model.marginaleffects_ipw_outcome <- function(
 
 refit_model.marginaleffects_ipw_outcome <- function(model, data, mfx, ...) {
     stop_ipw_refit("Refitting")
+}
+
+
+stop_ipw_marginal_rows <- function() {
+    stop_sprintf(
+        "Predictions, comparisons, and slopes are conditional-mode quantities: they are per-row functions of the weighted outcome model, and this `ipw` result is presenting its marginal (population-averaged) effects. Call `as_conditional()` on it first, or use `hypotheses()` to test the marginal effects directly."
+    )
 }
 
 
@@ -273,8 +334,20 @@ sanitize_model_specific.ipw_pooled <- function(
     # reading a pooled result presents, not what it holds, and a pooled result
     # is pooled coefficients rather than a fit, so neither reading has per-row
     # quantities.
+    stop_ipw_pooled_rows()
+}
+
+
+#' @rdname get_predict
+#' @export
+get_predict.ipw_pooled <- function(model, newdata, type = "response", ...) {
+    stop_ipw_pooled_rows()
+}
+
+
+stop_ipw_pooled_rows <- function() {
     stop_sprintf(
-        "A pooled result reports pooled effects and retains no fitted outcome model, so per-row quantities such as predictions, comparisons, and slopes are unavailable in either reading. `hypotheses()` is the supported surface for an `ipw_pooled` result. To work with per-row quantities, call marginaleffects on each unpooled fit's conditional reading before pooling."
+        "A pooled result reports pooled effects and retains no fitted outcome model, so per-row quantities such as predictions, comparisons, and slopes, and the grids they are computed on, are unavailable in either reading. `hypotheses()` is the supported surface for an `ipw_pooled` result. To work with per-row quantities, call marginaleffects on each unpooled fit's conditional reading before pooling."
     )
 }
 

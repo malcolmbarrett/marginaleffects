@@ -1,8 +1,17 @@
+# The class named in messages about a model. The conditional reading of an
+# `ipw` result is computed on its outcome model, and reported under the class
+# of the object the user passed.
+model_class_label <- function(model) {
+    if (inherits(model, "marginaleffects_ipw_outcome")) {
+        return("ipw")
+    }
+    class(model)[1L]
+}
+
+
 check_prediction_type <- function(type, valid, model) {
-    # The conditional reading of an `ipw` result is reported under its class.
-    cls <- if (inherits(model, "marginaleffects_ipw_outcome")) "ipw" else class(model)[1L]
     checkmate::assert_choice(type, choices = valid, null.ok = TRUE,
-        .var.name = sprintf("type for model class %s", cls))
+        .var.name = sprintf("type for model class %s", model_class_label(model)))
 }
 
 

@@ -54,14 +54,21 @@ model_capabilities <- function(model) {
 
 
 # The class whose entries of the type dictionary apply. The conditional reading
-# of an `ipw` result is computed on its outcome model, and its types are those
-# documented for `ipw`.
+# of an `ipw` result is computed on its outcome model, so its types are that
+# model's: those documented for `ipw`, which are a glm's, when it is a glm, and
+# those of its own class otherwise.
 model_type_class <- function(model, primary) {
     if (inherits(model, "model_fit")) {
         return("model_fit")
     }
     if (inherits(model, "marginaleffects_ipw_outcome")) {
-        return("ipw")
+        if (inherits(model, "glm")) {
+            return("ipw")
+        }
+        own <- intersect(class(model), type_dictionary$class)
+        if (length(own) > 0L) {
+            return(own[1L])
+        }
     }
     primary
 }
@@ -193,7 +200,7 @@ get_predict.default <- function(
             sprintf(
                 "Unable to extract predictions of type %s from a model of class %s. Please report this problem, along with reproducible code and data on Github: https://github.com/vincentarelbundock/marginaleffects/issues",
                 type,
-                class(model)[1]
+                model_class_label(model)
             ),
             call. = FALSE
         )

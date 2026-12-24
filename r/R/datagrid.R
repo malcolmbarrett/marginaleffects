@@ -125,6 +125,12 @@ datagrid <- function(
         stop_sprintf("One of `newdata` and `model` must not be `NULL`.")
     }
 
+    # An `ipw` result is computed on its weighted outcome model, which holds
+    # the predictors and the data a grid is built from.
+    if (inherits(model, c("ipw", "ipw_pooled"))) {
+        model <- ipw_datagrid_model(model)
+    }
+
     # internal model settings are useful if available
     internal <- "marginaleffects_internal" %in% ...names()
     if (internal) {

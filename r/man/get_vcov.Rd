@@ -17,6 +17,7 @@
 \alias{get_vcov.biglm}
 \alias{get_vcov.brmsfit}
 \alias{get_vcov.ipw}
+\alias{get_vcov.marginaleffects_ipw_outcome}
 \alias{get_vcov.ipw_pooled}
 \alias{get_vcov.bart}
 \alias{get_vcov.gamlss}
@@ -58,6 +59,8 @@ get_vcov(model, ...)
 \method{get_vcov}{brmsfit}(model, vcov = NULL, ...)
 
 \method{get_vcov}{ipw}(model, vcov = NULL, ...)
+
+\method{get_vcov}{marginaleffects_ipw_outcome}(model, vcov = NULL, ...)
 
 \method{get_vcov}{ipw_pooled}(model, vcov = NULL, ...)
 
