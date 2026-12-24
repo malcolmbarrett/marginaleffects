@@ -116,11 +116,9 @@ expect_equivalent(
 expect_equivalent(p_lm_link$estimate, p_lm$estimate, tolerance = 1e-10)
 expect_equivalent(p_lm_link$std.error, p_lm$std.error, tolerance = 1e-10)
 
-# `invlink(link)` is refused. It asks for the link-scale computation to be
-# reported on the response scale, and the back-transformation is looked up from
-# the model object, which supplies none for an `ipw` result: the link-scale
-# numbers would otherwise be reported as if they were probabilities. The
-# message names the type it refused.
+# `invlink(link)` is refused: the types of an `ipw` result are the outcome
+# model's two scales, `response` and `link`. The message names the type it
+# refused.
 expect_error(
     predictions(cond, newdata = head(dat), type = "invlink(link)"),
     pattern = "invlink\\(link\\)"

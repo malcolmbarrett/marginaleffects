@@ -38,7 +38,7 @@ model_capabilities <- function(model) {
     list(
         joint_prediction = joint,
         imputed = inherits(model, c("mira", "amest")),
-        type_class = if (inherits(model, "model_fit")) "model_fit" else primary,
+        type_class = model_type_class(model, primary),
         learner = inherits(model, "Learner"),
         ordinal_family = inherits(model, "glmmTMB"),
         fixest = inherits(model, "fixest"),
@@ -50,6 +50,20 @@ model_capabilities <- function(model) {
             "negbin", "rlm", "brglmFit", "fixest", "glm_weightit"
         )
     )
+}
+
+
+# The class whose entries of the type dictionary apply. The conditional reading
+# of an `ipw` result is computed on its outcome model, and its types are those
+# documented for `ipw`.
+model_type_class <- function(model, primary) {
+    if (inherits(model, "model_fit")) {
+        return("model_fit")
+    }
+    if (inherits(model, "marginaleffects_ipw_outcome")) {
+        return("ipw")
+    }
+    primary
 }
 
 

@@ -10,8 +10,8 @@
 %   R/methods_mlr3.R, R/methods_mmrm.R, R/methods_nestedLogit.R,
 %   R/methods_ordinal.R, R/methods_quantreg.R, R/methods_rms.R,
 %   R/methods_robustlmm.R, R/methods_rstanarm.R, R/methods_rstpm2.R,
-%   R/methods_sdmTMB.R, R/methods_survey.R, R/methods_survival.R,
-%   R/methods_svyVGAM.R, R/methods_tidymodels.R, R/methods_tobit1.R
+%   R/methods_survey.R, R/methods_survival.R, R/methods_svyVGAM.R,
+%   R/methods_tidymodels.R, R/methods_tobit1.R
 \name{get_predict}
 \alias{get_predict}
 \alias{get_predict.default}
@@ -30,7 +30,7 @@
 \alias{get_predict.multinom}
 \alias{get_predict.brmultinom}
 \alias{get_predict.brmsfit}
-\alias{get_predict.ipw}
+\alias{get_predict.marginaleffects_ipw_outcome}
 \alias{get_predict.crch}
 \alias{get_predict.bart}
 \alias{get_predict.fixest}
@@ -156,9 +156,9 @@ get_predict(
 
 \method{get_predict}{brmsfit}(model, newdata = get_modeldata(model), type = "response", ...)
 
-\method{get_predict}{crch}(model, newdata = NULL, type = "location", ...)
-\method{get_predict}{ipw}(model, newdata, type = "response", mfx = NULL, ...)
+\method{get_predict}{marginaleffects_ipw_outcome}(model, newdata, type = "response", ...)
 
+\method{get_predict}{crch}(model, newdata = NULL, type = "location", ...)
 
 \method{get_predict}{bart}(model, newdata = NULL, ...)
 

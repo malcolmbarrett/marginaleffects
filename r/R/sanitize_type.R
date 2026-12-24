@@ -1,6 +1,8 @@
 check_prediction_type <- function(type, valid, model) {
+    # The conditional reading of an `ipw` result is reported under its class.
+    cls <- if (inherits(model, "marginaleffects_ipw_outcome")) "ipw" else class(model)[1L]
     checkmate::assert_choice(type, choices = valid, null.ok = TRUE,
-        .var.name = sprintf("type for model class %s", class(model)[1L]))
+        .var.name = sprintf("type for model class %s", cls))
 }
 
 
